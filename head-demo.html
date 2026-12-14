@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>3D Head Demo</title>
+<style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    canvas { display: block; }
+    #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+           color: rgba(255,255,255,.6); font: 14px sans-serif; pointer-events: none; }
+    #cam { position: fixed; top: 14px; left: 14px; padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.3);
+           background: rgba(255,255,255,.08); color: #fff; font: 13px sans-serif; cursor: pointer; }
+    #cam:disabled { opacity: .6; cursor: default; }
+    #hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,.45); font: 12px sans-serif; transition: opacity .6s; pointer-events: none; }
+    #credit { position: fixed; bottom: 8px; right: 12px; color: rgba(255,255,255,.3); font: 11px sans-serif; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<button id="cam">Enable hand control</button>
+<div id="msg">Loading head…</div>
+<div id="hint">Scroll or bring your hand closer to zoom in</div>
+<div id="credit">Head scan: Lee Perry-Smith (CC BY 3.0)</div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 300);
+camera.position.set(0, 0, 9);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const pivot = new THREE.Group();
+scene.add(pivot);
+let headDots, headLines;
+
+function dotTexture() {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.3, "rgba(255,255,255,0.7)"); r.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+}
+
+const universe = new THREE.Group();
+universe.visible = false;
+scene.add(universe);
+const uniMats = [];
+{
+    const tex = dotTexture();
+    const mk = (pos, col, size) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+        const m = new THREE.PointsMaterial({ map: tex, size, vertexColors: true, transparent: true, opacity: 0,
+            blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+        uniMats.push(m);
+        return new THREE.Points(g, m);
+    };
+    const sp = [], sc = [];
+    for (let i = 0; i < 6000; i++) {
+        const r = 6 + Math.random() * 90, a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1);
+        sp.push(r * Math.sin(b) * Math.cos(a), r * Math.sin(b) * Math.sin(a), r * Math.cos(b));
+        const w = 0.6 + Math.random() * 0.4;
+        sc.push(w * 0.8, w * 0.9, w);
+    }
+    universe.add(mk(sp, sc, 0.35));
+    const gp = [], gc = [], arms = 3;
+    for (let i = 0; i < 24000; i++) {
+        const r = Math.pow(Math.random(), 0.65) * 40;
+        const a = (i % arms) * (Math.PI * 2 / arms) + r * 0.28 + (Math.random() - 0.5) * 0.5;
+        const spread = (Math.random() - 0.5) * (1.2 + r * 0.05);
+        gp.push(Math.cos(a) * r + (Math.random() - 0.5) * 1.5, spread, Math.sin(a) * r + (Math.random() - 0.5) * 1.5);
+        const t = Math.min(r / 40, 1);
+        gc.push(1 - 0.7 * t, 0.75 - 0.25 * t, 0.5 + 0.5 * t);
+    }
+    const galaxy = mk(gp, gc, 0.28);
+    galaxy.rotation.x = 0.5;
+    universe.add(galaxy);
+}
+
+const nebulaMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+    side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: "varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: `
+        varying vec3 vDir; uniform float uTime; uniform float uOpacity;
+        float hash(vec3 p){ p = fract(p*0.3183099 + vec3(0.1,0.2,0.3)); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float noise(vec3 x){
+            vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+            return mix(mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+                       mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+        }
+        float fbm(vec3 p){ float v = 0.0, a = 0.5; for(int i=0;i<5;i++){ v += a*noise(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
+        void main(){
+            vec3 d = normalize(vDir);
+            float t = uTime*0.015;
+            vec3 q = d*2.0 + vec3(t, -t*0.7, t*0.5);
+            vec3 warp = vec3(fbm(q), fbm(q+3.7), fbm(q+8.1));
+            float n1 = fbm(d*2.4 + warp*1.6 + t);
+            float n2 = fbm(d*3.6 + warp*1.2 + 11.0 - t);
+            float n3 = fbm(d*5.0 + warp*2.0 + 23.0);
+            vec3 col = vec3(0.01,0.015,0.05);
+            col += vec3(0.95,0.28,0.06) * smoothstep(0.42,0.80,n1) * 0.95;
+            col += vec3(0.85,0.10,0.35) * smoothstep(0.48,0.85,n2) * 0.75;
+            col += vec3(0.20,0.35,1.00) * smoothstep(0.50,0.88,n3) * 0.70;
+            col += vec3(0.10,0.85,0.80) * smoothstep(0.62,0.92,fbm(d*3.0 + warp*2.5 + 40.0)) * 0.45;
+            col += vec3(1.0,0.85,0.55) * pow(smoothstep(0.62,0.95,n1*n2*2.0), 2.0) * 0.6;
+            for (int k = 0; k < 3; k++) {
+                float sc = 70.0 + float(k) * 55.0;
+                vec3 p = d * sc;
+                vec3 id = floor(p);
+                float h = hash(id + float(k) * 13.0);
+                float dist = length(fract(p) - 0.5);
+                float star = step(0.93, h) * smoothstep(0.38, 0.0, dist);
+                float tw = 0.65 + 0.35 * sin(uTime * (1.5 + h * 3.0) + h * 60.0);
+                vec3 sc3 = mix(vec3(0.7,0.85,1.0), vec3(1.0,0.85,0.65), fract(h * 91.7));
+                col += sc3 * star * tw * (1.2 - float(k) * 0.25);
+            }
+            gl_FragColor = vec4(col * uOpacity, 1.0);
+        }`
+});
+const nebula = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 32), nebulaMat);
+nebula.renderOrder = -10;
+nebula.visible = false;
+scene.add(nebula);
+
+
+let handsLM = null;
+scene.add(camera);
+const HAND_LINKS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const HAND_D = 7;
+const handGroup = new THREE.Group();
+handGroup.visible = false;
+camera.add(handGroup);
+const handTex = dotTexture();
+const MAX_HANDS = 2, BODY_N = 4200, JOINT_N = 21;
+const PALM_TRIS = [[0,1,5],[0,5,9],[0,9,13],[0,13,17]];
+const bodyMeta = [];
+const bodyCol = new Float32Array(MAX_HANDS * BODY_N * 3);
+for (let k = 0; k < BODY_N; k++) {
+    const palm = Math.random() < 0.3;
+    let edge = false, m;
+    if (palm) {
+        const tri = PALM_TRIS[Math.floor(Math.random() * 4)];
+        let u = Math.random(), v = Math.random();
+        if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        m = { kind: 1, i: tri, u, v, rr: 0, zz: (Math.random() - .5) * 0.5, s: Math.random() * 6.28 };
+    } else {
+        const li = Math.floor(Math.random() * HAND_LINKS.length);
+        edge = Math.random() < 0.38;
+        const sign = Math.random() < 0.5 ? -1 : 1;
+        const rr = edge ? sign * (0.9 + Math.random() * 0.1) : sign * Math.sqrt(Math.random()) * 0.88;
+        let rad;
+        if (li < 4) rad = 0.115;
+        else if (li % 4 === 0) rad = 0.16;
+        else rad = 0.105;
+        m = { kind: 0, li, i: HAND_LINKS[li], u: Math.random(), rr, rad, zz: (Math.random() - .5) * 0.5, s: Math.random() * 6.28 };
+    }
+    bodyMeta.push(m);
+    for (let h = 0; h < MAX_HANDS; h++) {
+        const o = (h * BODY_N + k) * 3;
+        if (edge) { bodyCol[o] = 1.0; bodyCol[o + 1] = 0.88; bodyCol[o + 2] = 0.62; }
+        else { bodyCol[o] = 0.85; bodyCol[o + 1] = 0.38; bodyCol[o + 2] = 0.16; }
+    }
+}
+const bodyArr = new Float32Array(MAX_HANDS * BODY_N * 3);
+const bodyGeo = new THREE.BufferGeometry();
+bodyGeo.setAttribute("position", new THREE.BufferAttribute(bodyArr, 3));
+bodyGeo.setAttribute("color", new THREE.BufferAttribute(bodyCol, 3));
+const bodyMat = new THREE.PointsMaterial({ map: handTex, color: 0xffffff, vertexColors: true, size: 0.13, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, sizeAttenuation: true });
+const bodyPts = new THREE.Points(bodyGeo, bodyMat);
+bodyPts.frustumCulled = false; bodyPts.renderOrder = 20;
+const jointArr = new Float32Array(MAX_HANDS * JOINT_N * 3);
+const jointGeo = new THREE.BufferGeometry();
+jointGeo.setAttribute("position", new THREE.BufferAttribute(jointArr, 3));
+const jointMat = new THREE.PointsMaterial({ map: handTex, color: 0xfff1d0, size: 0.5, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, sizeAttenuation: true });
+const jointPts = new THREE.Points(jointGeo, jointMat);
+jointPts.frustumCulled = false; jointPts.renderOrder = 21;
+const linesArr = new Float32Array(MAX_HANDS * HAND_LINKS.length * 6);
+const linesGeo = new THREE.BufferGeometry();
+linesGeo.setAttribute("position", new THREE.BufferAttribute(linesArr, 3));
+const linesMat = new THREE.LineBasicMaterial({ color: 0xff9a5a, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+const linesObj = new THREE.LineSegments(linesGeo, linesMat);
+linesObj.frustumCulled = false; linesObj.renderOrder = 19;
+handGroup.add(linesObj, bodyPts, jointPts);
+
+const handSkin = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+    transparent: true, depthWrite: true, depthTest: true, side: THREE.DoubleSide,
+    vertexShader: `
+        varying vec3 vN; varying vec3 vP;
+        void main(){
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vP = mv.xyz; vN = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * mv;
+        }`,
+    fragmentShader: `
+        varying vec3 vN; varying vec3 vP; uniform float uTime; uniform float uOpacity;
+        float hash(vec3 p){ p = fract(p*0.3183099 + vec3(0.1,0.2,0.3)); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float noise(vec3 x){
+            vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+            return mix(mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+                       mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+        }
+        float fbm(vec3 p){ float v = 0.0, a = 0.5; for(int i=0;i<4;i++){ v += a*noise(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
+        void main(){
+            vec3 n = normalize(vN);
+            vec3 v = normalize(-vP);
+            float fres = pow(1.0 - abs(dot(n, v)), 2.2);
+            float t = uTime * 0.25;
+            vec3 q = vP * 1.6;
+            float n1 = fbm(q + vec3(t, -t * 0.6, t * 0.3));
+            float n2 = fbm(q * 1.7 + 11.0 - vec3(t * 0.5));
+            vec3 col = vec3(0.04, 0.05, 0.22);
+            col += vec3(0.25, 0.20, 0.95) * smoothstep(0.30, 0.75, n1) * 0.9;
+            col += vec3(0.85, 0.15, 0.65) * smoothstep(0.50, 0.85, n2) * 0.7;
+            col += vec3(0.10, 0.75, 0.95) * smoothstep(0.58, 0.90, fbm(q * 2.3 + 30.0 + t)) * 0.6;
+            vec3 sp = floor(vP * 55.0);
+            float st = step(0.975, hash(sp)) * (0.6 + 0.4 * sin(uTime * 4.0 + hash(sp + 3.0) * 40.0));
+            col += vec3(1.0, 0.95, 0.9) * st;
+            col += vec3(0.55, 0.8, 1.0) * fres * 1.15;
+            float diff = 0.55 + 0.45 * dot(n, normalize(vec3(0.5, 0.8, 0.6)));
+            col *= diff + 0.25;
+            gl_FragColor = vec4(col, uOpacity * 0.96);
+        }`
+});
+const cylGeo = new THREE.CylinderGeometry(0.86, 1, 1, 18, 1, false);
+const sphGeo = new THREE.SphereGeometry(1, 20, 16);
+const R = [0.16, 0.125, 0.11, 0.095, 0.085, 0.115, 0.1, 0.088, 0.078, 0.118, 0.102, 0.09, 0.08, 0.112, 0.096, 0.084, 0.075, 0.1, 0.082, 0.072, 0.065];
+const PALM_BLOBS = [[0,1,5],[0,5,9],[0,9,13],[0,13,17]];
+const solidHands = [];
+for (let h = 0; h < MAX_HANDS; h++) {
+    const g = new THREE.Group();
+    g.visible = false;
+    const cyls = HAND_LINKS.map(() => { const m = new THREE.Mesh(cylGeo, handSkin); g.add(m); return m; });
+    const sphs = Array.from({ length: 21 }, () => { const m = new THREE.Mesh(sphGeo, handSkin); g.add(m); return m; });
+    const blobs = Array.from({ length: 7 }, () => { const m = new THREE.Mesh(sphGeo, handSkin); g.add(m); return m; });
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(PALM_TRIS.length * 9), 3));
+    const palm = new THREE.Mesh(pg, handSkin);
+    const arm = new THREE.Mesh(cylGeo, handSkin);
+    g.add(palm, arm);
+    g.children.forEach((m) => { m.renderOrder = 18; m.frustumCulled = false; });
+    handGroup.add(g);
+    solidHands.push({ g, cyls, sphs, blobs, pg, arm });
+}
+const _up = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _f = new THREE.Vector3();
+function placeCyl(m, a, b, rx) {
+    _d.subVectors(b, a);
+    const len = _d.length() + 1e-4;
+    m.position.copy(a).addScaledVector(_d, 0.5);
+    m.quaternion.setFromUnitVectors(_up, _d.normalize());
+    m.scale.set(rx, len, rx);
+}
+function updateSolid(h, P, sc) {
+    const sh = solidHands[h];
+    sh.g.visible = true;
+    HAND_LINKS.forEach(([i, j], k) => {
+        if (k >= 4 && k % 4 === 0) { sh.cyls[k].visible = false; return; }
+        sh.cyls[k].visible = true;
+        _a.fromArray(P[i]); _b.fromArray(P[j]);
+        placeCyl(sh.cyls[k], _a, _b, R[i] * sc * 0.98);
+    });
+    for (let i = 0; i < 21; i++) {
+        sh.sphs[i].position.fromArray(P[i]);
+        sh.sphs[i].scale.setScalar(R[i] * sc);
+    }
+    PALM_BLOBS.forEach((t, n) => {
+        const bl = sh.blobs[n];
+        bl.position.set(0, 0, 0);
+        t.forEach((li) => bl.position.x += P[li][0] / 3);
+        t.forEach((li) => bl.position.y += P[li][1] / 3);
+        t.forEach((li) => bl.position.z += P[li][2] / 3);
+        bl.scale.setScalar(0.15 * sc);
+    });
+    [[5, 9], [9, 13], [13, 17]].forEach(([i, j], n) => {
+        const bl = sh.blobs[4 + n];
+        bl.position.set((P[i][0] + P[j][0]) / 2, (P[i][1] + P[j][1]) / 2, (P[i][2] + P[j][2]) / 2);
+        bl.scale.setScalar(0.105 * sc);
+    });
+    const pa = sh.pg.attributes.position.array;
+    PALM_TRIS.forEach((t, n) => t.forEach((li, v) => pa.set(P[li], n * 9 + v * 3)));
+    sh.pg.attributes.position.needsUpdate = true;
+    sh.pg.computeVertexNormals();
+    _a.fromArray(P[0]); _f.fromArray(P[0]).sub(_b.fromArray(P[9])).normalize();
+    placeCyl(sh.arm, _a, _a.clone().addScaledVector(_f, 0.5 * sc), 0.15 * sc);
+}
+
+const DUST = 2600;
+const dustPos = new Float32Array(DUST * 3), dustVel = new Float32Array(DUST * 3);
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+const dustMat = new THREE.PointsMaterial({ map: handTex, color: 0x9fd8ff, size: 0.16, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, sizeAttenuation: true });
+const dust = new THREE.Points(dustGeo, dustMat);
+dust.renderOrder = 15;
+dust.frustumCulled = false;
+dust.visible = false;
+camera.add(dust);
+for (let i = 0; i < DUST; i++) {
+    dustPos[i * 3] = (Math.random() - 0.5) * 2 * 3.4 * 1.3;
+    dustPos[i * 3 + 1] = (Math.random() - 0.5) * 2 * 1.9 * 1.3;
+    dustPos[i * 3 + 2] = -HAND_D + (Math.random() - 0.5) * 4;
+}
+
+function updateHand(dt, nf, now) {
+    const hH = HAND_D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), hW = hH * camera.aspect;
+    const att = [];
+    const hands = handsLM && nf > 0.01 ? handsLM.slice(0, MAX_HANDS) : [];
+    solidHands.forEach((x) => { x.g.visible = false; });
+    hands.forEach((lm, h) => {
+        const P = lm.map((l) => [(0.5 - l.x) * 2 * hW, (0.5 - l.y) * 2 * hH, -HAND_D - l.z * 6]);
+        const pinch = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) < 0.06;
+        const sc = Math.hypot(P[0][0] - P[9][0], P[0][1] - P[9][1]);
+        for (let k = 0; k < BODY_N; k++) {
+            const m = bodyMeta[k], o = (h * BODY_N + k) * 3;
+            const sh = Math.sin(now / 400 + m.s) * 0.01;
+            let x, y, z;
+            if (m.kind === 0) {
+                const A = P[m.i[0]], B = P[m.i[1]];
+                let dx = B[0] - A[0], dy = B[1] - A[1];
+                const len = Math.hypot(dx, dy) + 1e-4;
+                const nx = -dy / len, ny = dx / len;
+                const taper = m.li >= 4 && m.li % 4 !== 0 ? 1 - 0.28 * m.u : 1;
+                const r = m.rr * m.rad * sc * taper;
+                x = A[0] + dx * m.u + nx * r; y = A[1] + dy * m.u + ny * r;
+                z = A[2] + (B[2] - A[2]) * m.u + m.zz * m.rad * sc;
+            } else {
+                const A = P[m.i[0]], B = P[m.i[1]], C = P[m.i[2]], w = 1 - m.u - m.v;
+                x = A[0] * w + B[0] * m.u + C[0] * m.v; y = A[1] * w + B[1] * m.u + C[1] * m.v;
+                z = A[2] * w + B[2] * m.u + C[2] * m.v + m.zz * 0.08 * sc;
+            }
+            bodyArr[o] = x + sh; bodyArr[o + 1] = y + sh; bodyArr[o + 2] = z;
+        }
+        P.forEach((q, i) => jointArr.set(q, (h * JOINT_N + i) * 3));
+        HAND_LINKS.forEach(([i, j], k) => {
+            const o = (h * HAND_LINKS.length + k) * 6;
+            linesArr.set(P[i], o); linesArr.set(P[j], o + 3);
+        });
+        for (const i of [4, 8, 12, 16, 20, 9]) att.push({ p: P[i], pinch });
+    });
+    bodyGeo.setDrawRange(0, hands.length * BODY_N);
+    jointGeo.setDrawRange(0, 0);
+    linesGeo.setDrawRange(0, 0);
+    bodyGeo.attributes.position.needsUpdate = jointGeo.attributes.position.needsUpdate = linesGeo.attributes.position.needsUpdate = true;
+    handGroup.visible = hands.length > 0;
+    if (!hands.length && !handActive && nf > 0.01) att.push({ p: [tx * hW, -ty * hH, -HAND_D], pinch: false });
+    handSkin.uniforms.uOpacity.value = nf; handSkin.uniforms.uTime.value = now / 1000;
+    bodyMat.opacity = nf * 0.9; jointMat.opacity = nf; linesMat.opacity = nf * 0.22;
+    dust.visible = nf > 0.01;
+    dustMat.opacity = nf;
+    if (!dust.visible) return;
+    const R = 2.0;
+    for (let i = 0; i < DUST; i++) {
+        const o = i * 3;
+        let x = dustPos[o], y = dustPos[o + 1], z = dustPos[o + 2];
+        let vx = dustVel[o], vy = dustVel[o + 1], vz = dustVel[o + 2];
+        vx += (Math.random() - 0.5) * 0.4 * dt; vy += (Math.random() - 0.5) * 0.4 * dt;
+        for (const at of att) {
+            const a = at.p, pinch = at.pinch;
+            const dx = x - a[0], dy = y - a[1], dz = z - a[2];
+            const r = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.001;
+            if (r < R) {
+                const f = (R - r) / R;
+                if (pinch) {
+                    vx -= dx / r * f * 14 * dt; vy -= dy / r * f * 14 * dt; vz -= dz / r * f * 14 * dt;
+                } else {
+                    vx += (dx / r * 6 - dy / r * 4) * f * dt * 3;
+                    vy += (dy / r * 6 + dx / r * 4) * f * dt * 3;
+                    vz += dz / r * 3 * f * dt * 3;
+                }
+            }
+        }
+        const damp = Math.exp(-dt * 1.6);
+        vx *= damp; vy *= damp; vz *= damp;
+        x += vx * dt; y += vy * dt; z += vz * dt;
+        if (x > hW * 1.3) x = -hW * 1.3; else if (x < -hW * 1.3) x = hW * 1.3;
+        if (y > hH * 1.3) y = -hH * 1.3; else if (y < -hH * 1.3) y = hH * 1.3;
+        if (z > -HAND_D + 3) z = -HAND_D - 3; else if (z < -HAND_D - 3) z = -HAND_D + 3;
+        dustPos[o] = x; dustPos[o + 1] = y; dustPos[o + 2] = z;
+        dustVel[o] = vx; dustVel[o + 1] = vy; dustVel[o + 2] = vz;
+    }
+    dustGeo.attributes.position.needsUpdate = true;
+}
+
+let zt = 0, zv = 0, sx = 0, sy = 0, lastFrame = performance.now();
+addEventListener("wheel", (e) => {
+    zt = Math.min(1, Math.max(0, zt - e.deltaY * 0.0006));
+}, { passive: true });
+
+const MODEL = "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/LeePerrySmith/LeePerrySmith.glb";
+
+new GLTFLoader().load(MODEL, (gltf) => {
+    let geo;
+    gltf.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
+
+    geo.computeBoundingBox();
+    const c = geo.boundingBox.getCenter(new THREE.Vector3());
+    const size = geo.boundingBox.getSize(new THREE.Vector3());
+    const scale = 4.2 / size.y;
+
+    const dots = new THREE.Points(
+        geo,
+        new THREE.PointsMaterial({ color: 0x3fb4ff, size: 0.012, transparent: true, opacity: 0.9, sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    const lines = new THREE.LineSegments(
+        new THREE.WireframeGeometry(geo),
+        new THREE.LineBasicMaterial({ color: 0x1e8cff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+
+    headDots = dots; headLines = lines;
+    const head = new THREE.Group();
+    const occluder = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+    );
+    occluder.renderOrder = -1;
+    head.add(occluder, dots, lines);
+    head.scale.setScalar(scale);
+    head.position.set(-c.x * scale, -c.y * scale, -c.z * scale);
+    pivot.add(head);
+
+    document.getElementById("msg").remove();
+}, undefined, () => {
+    document.getElementById("msg").textContent = "Couldn't load the head model (check internet).";
+});
+
+let tx = 0, ty = 0;
+let handActive = false, lastHand = 0;
+
+addEventListener("pointermove", (e) => {
+    if (handActive) return;
+    tx = (e.clientX / innerWidth) * 2 - 1;
+    ty = (e.clientY / innerHeight) * 2 - 1;
+});
+addEventListener("pointerleave", () => { if (!handActive) { tx = 0; ty = 0; } });
+
+const camBtn = document.getElementById("cam");
+camBtn.addEventListener("click", async () => {
+    camBtn.disabled = true;
+    camBtn.textContent = "Starting camera…";
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        const video = document.createElement("video");
+        video.srcObject = stream; video.playsInline = true; video.muted = true;
+        await video.play();
+
+        const { HandLandmarker, FilesetResolver } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+        const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+        const landmarker = await HandLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" },
+            runningMode: "VIDEO", numHands: 2
+        });
+
+        handActive = true;
+        camBtn.textContent = "Hand control on";
+        let lastT = -1;
+        const detect = () => {
+            if (video.currentTime !== lastT) {
+                lastT = video.currentTime;
+                const r = landmarker.detectForVideo(video, performance.now());
+                if (r.landmarks && r.landmarks.length) {
+                    const lm = r.landmarks[0], p = lm[9];
+                    const hs = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
+                    zt = Math.min(1, Math.max(0, (hs - 0.12) / 0.18));
+                    tx = (1 - p.x) * 2 - 1;
+                    ty = p.y * 2 - 1;
+                    handsLM = r.landmarks;
+                    lastHand = performance.now();
+                } else if (performance.now() - lastHand > 1500) {
+                    tx = 0; ty = 0; handsLM = null;
+                }
+            }
+            requestAnimationFrame(detect);
+        };
+        detect();
+    } catch (err) {
+        console.error(err);
+        handActive = false;
+        camBtn.disabled = false;
+        camBtn.textContent = "Camera unavailable – using mouse";
+    }
+});
+
+addEventListener("resize", () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+});
+
+renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const dt = Math.min((now - lastFrame) / 1000, 0.1);
+    lastFrame = now;
+    const k = (rate) => 1 - Math.exp(-dt * rate);
+    sx += (tx - sx) * k(handActive ? 4 : 6);
+    sy += (ty - sy) * k(handActive ? 4 : 6);
+    pivot.rotation.y += (sx * 0.7 - pivot.rotation.y) * k(3.5);
+    pivot.rotation.x += (sy * 0.35 - pivot.rotation.x) * k(3.5);
+    zv += (zt - zv) * k(2.2);
+    camera.position.z = 9 - zv * 29;
+    const z = camera.position.z;
+    const hf = Math.min(1, Math.max(0, (z - 1.2) / 2.8));
+    const uf = Math.min(1, Math.max(0, (4 - z) / 4));
+    if (headDots) { headDots.material.opacity = 0.9 * hf; headLines.material.opacity = 0.12 * hf; }
+    pivot.visible = hf > 0.01;
+    universe.visible = uf > 0.01;
+    for (const m of uniMats) m.opacity = uf;
+    universe.rotation.y += 0.0006;
+    const nf = Math.min(1, Math.max(0, (-4 - z) / 8));
+    updateHand(dt, nf, now);
+    nebula.visible = nf > 0.01;
+    nebulaMat.uniforms.uOpacity.value = nf;
+    nebulaMat.uniforms.uTime.value = now / 1000;
+    document.getElementById("hint").style.opacity = zv > 0.05 ? 0 : 1;
+    renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

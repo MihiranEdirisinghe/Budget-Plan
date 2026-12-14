@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FinPulse | Personal Finance Command Center</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
+.glass{background:rgba(17,24,39,.75);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08)}
+.nav-btn.active{background:linear-gradient(90deg,rgba(59,130,246,.2),rgba(59,130,246,.05));color:#60a5fa;border-bottom-color:#3b82f6}
+.nav-btn{border-bottom:3px solid transparent}
+.in{width:100%;background:#0f172a;border:1px solid #334155;border-radius:.75rem;padding:.625rem;font-size:.875rem;color:#fff}
+.in:focus{outline:none;border-color:#3b82f6}
+.lbl{display:block;font-size:.75rem;color:#94a3b8;margin-bottom:.25rem}
+.profile-card{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.03));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 24px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12)}
+.fcard{background:linear-gradient(145deg,#222224,#0c0c0e);border:1px solid rgba(255,255,255,.08);border-radius:1rem;padding:1.25rem;min-height:14rem;box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;justify-content:space-between}
+.fcard.alt{background:linear-gradient(145deg,#2b1c40,#0c0c0e)}
+.chip{width:2.6rem;height:2rem;border-radius:.4rem;background:linear-gradient(135deg,#f5d98a,#c9a24a);position:relative}
+.chip::after{content:'';position:absolute;inset:.35rem .5rem;border:1px solid rgba(0,0,0,.35);border-radius:.25rem}
+.mc{display:flex;align-items:center}
+.mc span{width:2rem;height:2rem;border-radius:50%;display:block}
+.mc span:first-child{background:#eb001b}
+.mc span:last-child{background:#f79e1b;margin-left:-.8rem;opacity:.92}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:#0f172a}::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
+</style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
+
+<!-- AUTH -->
+<div id="auth" class="fixed inset-0 z-50 bg-[#090d16] flex items-center justify-center p-4">
+  <div class="glass rounded-2xl p-6 w-full max-w-sm space-y-4">
+    <h1 class="text-xl font-bold text-white">FinPulse Login</h1>
+    <div><label class="lbl">Email</label><input id="authEmail" type="email" class="in" autocomplete="email"></div>
+    <div><label class="lbl">Password</label><input id="authPass" type="password" class="in" autocomplete="current-password"></div>
+    <p id="authMsg" class="text-xs text-rose-400 min-h-[1rem]"></p>
+    <div class="flex gap-2">
+      <button id="btnLogin" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium">Sign in</button>
+      <button id="btnSignup" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">Sign up</button>
+    </div>
+  </div>
+</div>
+<div id="modal" class="fixed inset-0 z-[60] bg-black/60 hidden items-center justify-center p-4"></div>
+<div id="toast" class="fixed bottom-4 right-4 z-[70] hidden px-4 py-3 rounded-xl bg-rose-600 text-white text-sm shadow-lg max-w-xs"></div>
+
+<div id="settingsModal" class="fixed inset-0 z-[55] bg-black/60 hidden items-center justify-center p-4">
+  <div class="glass rounded-2xl p-6 w-full max-w-md space-y-5 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between">
+      <h3 class="font-semibold text-white text-lg">Settings</h3>
+      <button id="btnSettingsClose" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+    </div>
+    <div>
+      <h4 class="text-sm font-semibold text-white mb-3">Add New Category</h4>
+      <form id="catForm" class="space-y-3">
+        <div><label class="lbl">Type</label><select id="catType" class="in"><option value="expense">Expense (-)</option><option value="income">Income (+)</option></select></div>
+        <div><label class="lbl">Category Name</label><input type="text" id="catName" placeholder="e.g. Fuel" class="in" required></div>
+        <div><label class="lbl">Icon (emoji)</label><input type="text" id="catIcon" placeholder="⛽" maxlength="4" class="in"></div>
+        <input type="hidden" id="catEditId">
+        <div class="flex gap-2">
+          <button id="catSubmitBtn" class="flex-1 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-xl">+ Add Category</button>
+          <button type="button" id="catCancelBtn" class="hidden px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-xl">Cancel</button>
+        </div>
+      </form>
+    </div>
+    <div>
+      <h4 class="text-sm font-semibold text-white mb-2">Existing Categories</h4>
+      <div id="catList" class="space-y-1 max-h-48 overflow-y-auto"></div>
+    </div>
+  </div>
+</div>
+
+<aside class="w-full glass z-20 sticky top-0 flex flex-col md:flex-row md:items-center justify-between">
+  <div class="flex flex-col md:flex-row md:items-center w-full">
+    <div class="px-5 py-3 flex items-center justify-between gap-6 md:border-r border-slate-800/80">
+      <div class="profile-card flex items-center gap-3 pl-2 pr-5 py-2 rounded-2xl">
+        <div class="relative w-11 h-11 rounded-full p-[2px] bg-gradient-to-br from-blue-400 via-indigo-500 to-fuchsia-500 shrink-0">
+          <img src="photo.jpg" alt="Profile" class="w-full h-full rounded-full object-cover bg-slate-800" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+          <div class="hidden w-full h-full rounded-full bg-slate-800 items-center justify-center text-sm font-bold text-white">CM</div>
+        </div>
+        <div>
+          <p class="text-[10px] uppercase tracking-widest text-slate-400">Welcome</p>
+          <h1 class="font-bold text-base text-white leading-tight">C.Mihiran</h1>
+        </div>
+      </div>
+      <span id="dbBadge" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+    </div>
+    <nav class="px-3 py-2 flex gap-1 overflow-x-auto flex-1" id="nav"></nav>
+  </div>
+  <div class="hidden md:block px-4 py-2 mx-4 rounded-xl bg-slate-900 border border-slate-700/50 whitespace-nowrap">
+    <p class="text-xs text-slate-400">Connection</p>
+    <p id="dbStatusText" class="text-xs font-semibold text-amber-400 mt-1">Connecting...</p>
+  </div>
+</aside>
+
+<main class="flex-1 p-4 sm:p-8 max-w-7xl mx-auto w-full">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+    <div>
+      <h2 id="pageTitle" class="text-2xl font-bold text-white">Dashboard Overview</h2>
+      <p id="cycleRangeText" class="text-xs font-medium text-blue-400 mt-1"></p>
+    </div>
+    <div class="flex items-center gap-3">
+      <input type="month" id="monthFilter" class="in" style="width:auto">
+      <button id="btnRefresh" class="p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Sync"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+      <button id="btnSettings" class="p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Settings"><i data-lucide="settings" class="w-4 h-4"></i></button>
+    </div>
+  </div>
+
+  <section id="sec-overview" class="space-y-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-slate-400 font-medium">All-Time Net Balance</p><h3 id="kpiBalance" class="text-2xl font-bold text-white mt-2"></h3><p class="text-xs text-slate-500 mt-3">Available cash in hand/bank</p></div>
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-emerald-400 font-medium">Cycle Income</p><h3 id="kpiIncome" class="text-2xl font-bold text-emerald-400 mt-2"></h3><p class="text-xs text-slate-500 mt-3">10th to 09th</p></div>
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-rose-400 font-medium">Cycle Expenses</p><h3 id="kpiExpense" class="text-2xl font-bold text-rose-400 mt-2"></h3><p class="text-xs text-slate-500 mt-3">10th to 09th</p></div>
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-amber-400 font-medium">To Receive (Loans)</p><h3 id="kpiReceivable" class="text-2xl font-bold text-amber-400 mt-2"></h3><p id="kpiEmiRemaining" class="text-xs text-purple-400 mt-3"></p></div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="fcard">
+        <div class="flex justify-between items-start">
+          <div><p class="text-[10px] uppercase tracking-widest text-slate-400">Debit Card</p>
+            <h3 id="kpiDebit" class="text-2xl font-bold text-white mt-1"></h3>
+            <p class="text-[10px] text-slate-500 mt-0.5">Available balance</p></div>
+          <p class="text-[11px] font-semibold tracking-[.2em] text-slate-200">MASTERCARD</p>
+        </div>
+        <div class="flex items-center justify-between">
+          <div class="chip"></div>
+          <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 7c2 3 2 7 0 10"/><path d="M12 5c3 4.5 3 9.5 0 14"/><path d="M16 3c4 6 4 12 0 18"/></svg>
+        </div>
+        <div>
+          <p class="text-base font-semibold tracking-wider text-white">•••• •••• •••• 0000</p>
+          <div class="flex items-end justify-between mt-2">
+            <div><p class="text-[8px] font-bold text-slate-300 leading-none">VALID THRU</p>
+              <p class="text-xs font-semibold text-white">MM/YY</p>
+              <p class="text-xs font-bold text-white mt-1.5 uppercase">CHARITH MIHIRAN</p></div>
+            <div class="mc"><span></span><span></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="fcard alt">
+        <div class="flex justify-between items-start">
+          <div><p class="text-[10px] uppercase tracking-widest text-slate-400">Credit Card</p>
+            <h3 id="kpiCredit" class="text-2xl font-bold text-white mt-1"></h3>
+            <p id="kpiCreditNote" class="text-[10px] text-slate-500 mt-0.5">Available balance</p>
+            <button data-act="setCredit" class="mt-1.5 text-[11px] text-blue-400 hover:text-blue-300 underline">Set balance</button></div>
+          <p class="text-[11px] font-semibold tracking-[.2em] text-slate-200">MASTERCARD</p>
+        </div>
+        <div class="flex items-center justify-between">
+          <div class="chip"></div>
+          <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 7c2 3 2 7 0 10"/><path d="M12 5c3 4.5 3 9.5 0 14"/><path d="M16 3c4 6 4 12 0 18"/></svg>
+        </div>
+        <div>
+          <p class="text-base font-semibold tracking-wider text-white">•••• •••• •••• 0000</p>
+          <div class="flex items-end justify-between mt-2">
+            <div><p class="text-[8px] font-bold text-slate-300 leading-none">VALID THRU</p>
+              <p class="text-xs font-semibold text-white">MM/YY</p>
+              <p class="text-xs font-bold text-white mt-1.5 uppercase">CHARITH MIHIRAN</p></div>
+            <div class="mc"><span></span><span></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="glass p-6 rounded-2xl">
+        <h3 class="font-semibold text-white mb-4">Cycle Expense Split</h3>
+        <div class="relative h-60 flex items-center justify-center"><canvas id="expenseChart"></canvas><p id="emptyChartMsg" class="text-xs text-slate-500 absolute hidden">No expenses in this cycle</p></div>
+      </div>
+      <div class="glass p-6 rounded-2xl lg:col-span-2">
+        <h3 class="font-semibold text-white mb-4">Active Reminders &amp; Trackers</h3>
+        <div id="alertsContainer" class="space-y-3 max-h-64 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sec-cashflow" class="space-y-6 hidden">
+
+    <div class="glass p-6 rounded-2xl">
+      <h3 class="font-semibold text-white mb-4">Record Income / Expense</h3>
+      <form id="txForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+        <div><label class="lbl">Type</label><select id="txType" class="in"><option value="expense">Expense (-)</option><option value="income">Income (+)</option></select></div>
+        <div><label class="lbl">Category</label><select id="txCategory" class="in" required></select></div>
+        <div><label class="lbl">Payment Method</label><select id="txMethod" class="in"><option value="Cash in Hand">💵 Cash in Hand</option><option value="Debit Card">💳 Debit Card</option><option value="Credit Card">💳 Credit Card</option></select></div>
+        <div><label class="lbl">Amount (Rs.)</label><input type="number" id="txAmount" step="0.01" min="0.01" class="in" required></div>
+        <div><label class="lbl">Date</label><input type="date" id="txDate" class="in" required></div>
+        <div><label class="lbl">Note</label><input type="text" id="txNote" placeholder="e.g. Fuel" class="in"></div>
+        <div class="sm:col-span-2 lg:col-span-6 flex justify-end"><button class="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-xl">+ Save Transaction</button></div>
+      </form>
+    </div>
+    <div class="glass rounded-2xl overflow-hidden">
+      <div class="p-5 border-b border-slate-800"><h3 class="font-semibold text-white">Transactions (10th to 09th)</h3></div>
+      <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+        <thead class="bg-slate-900/70 text-slate-400 text-xs uppercase"><tr><th class="py-3.5 px-4">Date</th><th class="py-3.5 px-4">Category</th><th class="py-3.5 px-4">Note</th><th class="py-3.5 px-4 text-right">Amount</th><th class="py-3.5 px-4 text-center">Action</th></tr></thead>
+        <tbody id="txTableBody" class="divide-y divide-slate-800/60"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="sec-statement" class="space-y-6 hidden">
+    <div id="statementBox" class="glass rounded-2xl overflow-hidden"></div>
+  </section>
+
+  <section id="sec-statement" class="space-y-6 hidden">
+    <div id="statementBox" class="glass rounded-2xl overflow-hidden"></div>
+  </section>
+
+  <section id="sec-budget" class="space-y-6 hidden">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-slate-400 font-medium">Total Budget</p><h3 id="budTotal" class="text-2xl font-bold text-white mt-2"></h3></div>
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-slate-400 font-medium">Spent (budgeted categories)</p><h3 id="budSpent" class="text-2xl font-bold text-rose-400 mt-2"></h3></div>
+      <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-slate-400 font-medium">Remaining</p><h3 id="budLeft" class="text-2xl font-bold text-emerald-400 mt-2"></h3></div>
+    </div>
+    <div class="glass rounded-2xl overflow-hidden">
+      <div class="p-5 border-b border-slate-800">
+        <h3 class="font-semibold text-white">Budget vs Actual (selected cycle)</h3>
+        <p class="text-xs text-slate-400 mt-1">Budgets are set per cycle: <span id="budMonthLabel" class="text-blue-400"></span>. Change the month at the top to set another cycle.</p>
+      </div>
+      <form id="budForm" class="p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end border-b border-slate-800">
+        <div class="sm:col-span-4"><label class="lbl">Category</label><select id="budCat" class="in"></select></div>
+        <div class="sm:col-span-3"><label class="lbl">Budget (Rs.)</label><input type="number" id="budAmount" step="0.01" min="0.01" class="in" required></div>
+        <div class="sm:col-span-5 flex gap-2">
+          <button class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-xl">Save budget</button>
+          <button type="button" data-act="copyBud" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-xl">Copy from last month</button>
+        </div>
+      </form>
+      <div id="budgetList" class="divide-y divide-slate-800/60"></div>
+    </div>
+  </section>
+
+  <section id="sec-loans" class="space-y-6 hidden">
+    <div class="glass p-6 rounded-2xl">
+      <h3 class="font-semibold text-white mb-1">Give a New Loan</h3>
+      <p class="text-xs text-slate-400 mb-4">Deducts from your balance and starts a live day counter.</p>
+      <form id="loanForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div><label class="lbl">Borrower</label><input type="text" id="loanName" class="in" required></div>
+        <div><label class="lbl">Amount (Rs.)</label><input type="number" id="loanAmount" step="0.01" min="0.01" class="in" required></div>
+        <div><label class="lbl">Given Date</label><input type="date" id="loanDate" class="in" required></div>
+        <div><label class="lbl">Note</label><input type="text" id="loanNote" class="in"></div>
+        <div class="sm:col-span-2 lg:col-span-4 flex justify-end"><button class="px-6 py-2.5 bg-amber-600 hover:bg-amber-500 text-white text-sm font-medium rounded-xl">+ Add Loan Record</button></div>
+      </form>
+    </div>
+    <div id="loansGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+  </section>
+
+  <section id="sec-installments" class="space-y-6 hidden">
+    <div class="glass p-6 rounded-2xl">
+      <h3 class="font-semibold text-white mb-1">Add Installment Plan</h3>
+      <p class="text-xs text-slate-400 mb-4">Actual EMI and your fixed pay amount. Fixed pay is remembered as your default.</p>
+      <form id="emiForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+        <div><label class="lbl">Item / Finance Name</label><input type="text" id="emiName" class="in" required></div>
+        <div><label class="lbl">Actual EMI</label><input type="number" id="emiMonthly" step="0.01" min="0.01" class="in" required></div>
+        <div><label class="lbl" style="color:#34d399">My Fixed Pay</label><input type="number" id="emiCustomPay" step="0.01" min="0.01" class="in" required></div>
+        <div><label class="lbl">Total Months</label><input type="number" id="emiTotalMonths" min="1" class="in" required></div>
+        <div><label class="lbl">Already Paid</label><input type="number" id="emiPaidMonths" min="0" value="0" class="in" required></div>
+        <div><label class="lbl">Next Due Date</label><input type="date" id="emiNextDue" class="in" required></div>
+        <div class="sm:col-span-2 lg:col-span-6 flex justify-end"><button class="px-6 py-2.5 bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium rounded-xl">+ Start Installment Plan</button></div>
+      </form>
+    </div>
+    <div id="emiGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+  </section>
+</main>
+
+<script>
+// ===== CONFIG =====
+const SUPABASE_URL = 'https://mvrldlctwcodemrqhhgy.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_AlI2S0kN_x7KCUxkM8sPCQ_iW1LRiv2';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ===== HELPERS =====
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseLocal = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const dayDiff = (a, b) => Math.round((parseLocal(a) - parseLocal(b)) / 864e5);
+const daysSince = s => Math.max(0, dayDiff(localDate(), s));
+const daysUntil = s => dayDiff(s, localDate());
+const fmt = n => 'Rs. ' + Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const emiPay  = e => Number(e.custom_payment) > 0 ? Number(e.custom_payment) : Number(e.monthly_amount);
+const emiPaid = e => Number(e.paid_amount) > 0 ? Number(e.paid_amount) : e.paid_installments * emiPay(e);
+const getDefaultPay = () => { try { return localStorage.getItem('defaultPay') || '25000'; } catch { return '25000'; } };
+const setDefaultPay = v => { try { localStorage.setItem('defaultPay', v); } catch {} };
+
+let categories = [], transactions = [], loans = [], installments = [], budgets = [], creditSetup = 0, chartInstance = null, busy = false;
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 4000);
+}
+// run one action at a time (blocks double-clicks); shows errors
+async function run(fn) {
+  if (busy) return; busy = true;
+  try { await fn(); } catch (e) { toast(e.message || String(e)); } finally { busy = false; }
+}
+const must = res => { if (res.error) throw new Error(res.error.message); return res; };
+const isSettle = t => (t.categories?.name || '').toLowerCase() === 'credit card settlement';
+const isCredit = t => (t.payment_method || 'Cash in Hand') === 'Credit Card';
+
+function dialog(title, { input, confirmText = 'Confirm' } = {}) {
+  return new Promise(resolve => {
+    const m = $('modal');
+    m.innerHTML = `<div class="glass rounded-2xl p-5 w-80 space-y-4"><p class="text-sm text-white">${esc(title)}</p>
+      ${input !== undefined ? `<input id="mIn" type="number" step="0.01" class="in" value="${esc(input)}">` : ''}
+      <div class="flex justify-end gap-2"><button id="mNo" class="px-4 py-2 text-xs rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+      <button id="mOk" class="px-4 py-2 text-xs rounded-lg bg-blue-600 text-white">${esc(confirmText)}</button></div></div>`;
+    m.classList.remove('hidden'); m.classList.add('flex');
+    const close = v => { m.classList.add('hidden'); m.classList.remove('flex'); resolve(v); };
+    $('mNo').onclick = () => close(null);
+    $('mOk').onclick = () => close(input !== undefined ? $('mIn').value : true);
+    if (input !== undefined) $('mIn').focus();
+  });
+}
+
+// ===== NAV =====
+const TABS = {
+  overview: ['layout-dashboard', 'Overview', 'Dashboard Overview'],
+  cashflow: ['arrow-left-right', 'Cashflow', 'Monthly Cashflow'],
+  statement: ['file-text', 'Statement', 'Cashflow Statement'],
+  budget: ['target', 'Budget', 'Budget vs Actual'],
+  loans: ['hand-coins', 'Loans Given', 'Lending & Loans Given'],
+  installments: ['calendar-clock', 'Installments (EMI)', 'Installments & EMI Plans']
+};
+$('nav').innerHTML = Object.entries(TABS).map(([k, [icon, label]]) =>
+  `<button data-tab="${k}" id="tab-${k}" class="nav-btn ${k === 'overview' ? 'active' : ''} flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-slate-400 hover:text-white transition whitespace-nowrap">
+   <i data-lucide="${icon}" class="w-4 h-4"></i> ${label}
+   ${k === 'loans' ? '<span id="loanCountBadge" class="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 hidden"></span>' : ''}
+   ${k === 'installments' ? '<span id="emiCountBadge" class="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 hidden"></span>' : ''}</button>`).join('');
+$('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
+
+function switchTab(tab) {
+  Object.keys(TABS).forEach(t => {
+    $(`sec-${t}`).classList.toggle('hidden', t !== tab);
+    $(`tab-${t}`).classList.toggle('active', t === tab);
+  });
+  $('pageTitle').textContent = TABS[tab][2];
+}
+
+// ===== DEFAULTS =====
+const today = localDate();
+['txDate', 'loanDate', 'emiNextDue'].forEach(id => $(id).value = today);
+$('emiCustomPay').value = getDefaultPay();
+const cyc = new Date(); cyc.setDate(1);                     // avoid month overflow
+if (new Date().getDate() < 10) cyc.setMonth(cyc.getMonth() - 1);
+$('monthFilter').value = `${cyc.getFullYear()}-${pad(cyc.getMonth() + 1)}`;
+
+// ===== AUTH =====
+async function authDo(kind) {
+  $('authMsg').textContent = '';
+  const creds = { email: $('authEmail').value.trim(), password: $('authPass').value };
+  const { error } = kind === 'in' ? await db.auth.signInWithPassword(creds) : await db.auth.signUp(creds);
+  if (error) $('authMsg').textContent = error.message;
+  else if (kind === 'up') $('authMsg').textContent = 'Account created. Check your email if confirmation is required, then sign in.';
+}
+$('btnLogin').onclick = () => authDo('in');
+$('btnSignup').onclick = () => authDo('up');
+db.auth.onAuthStateChange((_ev, session) => {
+  $('auth').classList.toggle('hidden', !!session);
+  if (session) refreshAll();
+});
+
+// ===== DATA =====
+async function refreshAll() {
+  const badge = $('dbBadge'), st = $('dbStatusText');
+  const res = await Promise.all([
+    db.from('categories').select('*').order('id'),
+    db.from('transactions').select('*, categories(name, icon)').order('transaction_date', { ascending: false }).order('id', { ascending: false }),
+    db.from('loans_given').select('*').order('status').order('given_date'),
+    db.from('installments').select('*').order('status').order('next_due_date'),
+    db.from('budgets').select('*'),
+    db.from('app_settings').select('*')
+  ]);
+  const err = res.find(r => r.error);
+  if (err) {
+    badge.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+    st.textContent = 'Error'; st.className = 'text-xs font-semibold text-rose-400 mt-1';
+    toast(err.error.message); return;
+  }
+  badge.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+  st.textContent = 'Connected & Live'; st.className = 'text-xs font-semibold text-emerald-400 mt-1';
+  let settings;
+  [categories, transactions, loans, installments, budgets, settings] = res.map(r => r.data || []);
+  creditSetup = +((settings.find(s => s.key === 'credit_setup') || {}).value) || 0;
+  populateCategoryDropdown();
+  renderAll();
+}
+
+function populateCategoryDropdown() {
+  const sel = $('txCategory'), prev = sel.value, type = $('txType').value;
+  sel.innerHTML = categories.filter(c => c.type === type)
+    .map(c => `<option value="${c.id}">${esc(c.icon || '')} ${esc(c.name)}</option>`).join('');
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+$('txType').addEventListener('change', populateCategoryDropdown);
+$('monthFilter').addEventListener('change', renderAll);
+$('btnRefresh').onclick = refreshAll;
+
+// ===== RENDER =====
+function renderAll() {
+  const [yr, mo] = $('monthFilter').value.split('-').map(Number);
+  const start = `${yr}-${pad(mo)}-10`;
+  const end = `${mo === 12 ? yr + 1 : yr}-${pad(mo === 12 ? 1 : mo + 1)}-09`;
+  $('cycleRangeText').textContent = `Active Salary Cycle: ${start}  ➔  ${end}`;
+
+  let allIn = 0, allEx = 0, mIn = 0, mEx = 0; const cat = {};
+  transactions.forEach(t => { if (isCredit(t)) return; t.type === 'income' ? allIn += +t.amount : allEx += +t.amount; });
+  const monthTx = transactions.filter(t => t.transaction_date >= start && t.transaction_date <= end);
+  monthTx.forEach(t => {
+    const a = +t.amount;
+    if (t.type === 'income') mIn += a;
+    else if (!isSettle(t)) { mEx += a; const n = t.categories?.name || 'Other'; cat[n] = (cat[n] || 0) + a; }
+  });
+
+  const activeLoans = loans.filter(l => l.status === 'active');
+  const activeEmis = installments.filter(e => e.status === 'active');
+  const receivable = activeLoans.reduce((s, l) => s + (+l.total_amount - +l.repaid_amount), 0);
+  const emiLeft = activeEmis.reduce((s, e) => s + Math.max(0, +e.total_price - emiPaid(e)), 0);
+
+  $('kpiBalance').textContent = fmt(allIn - allEx);
+  const methodBal = m => transactions.filter(t => (t.payment_method || 'Cash in Hand') === m)
+    .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
+  const deb = methodBal('Debit Card');
+  const creditUsed = transactions.reduce((s, t) => {
+    const a = +t.amount;
+    if (isSettle(t)) return s - a;                      // bill payment reduces the due
+    if (!isCredit(t)) return s;
+    return s + (t.type === 'income' ? -a : a);          // card spending adds, refunds reduce
+  }, 0);
+  const crd = creditSetup - creditUsed;
+  $('kpiDebit').textContent = (deb < 0 ? '- ' : '') + fmt(Math.abs(deb));
+  $('kpiDebit').className = 'text-2xl font-bold mt-1 ' + (deb < 0 ? 'text-rose-400' : 'text-white');
+  $('kpiCredit').textContent = (crd < 0 ? '- ' : '') + fmt(Math.abs(crd));
+  $('kpiCredit').className = 'text-2xl font-bold mt-1 ' + (crd < 0 ? 'text-rose-400' : 'text-white');
+  $('kpiCreditNote').textContent = creditSetup > 0
+    ? (crd < 0 ? 'Over the limit' : 'Due ' + fmt(creditUsed) + ' • Limit ' + fmt(creditSetup))
+    : 'Set your balance below';
+  $('kpiIncome').textContent = fmt(mIn);
+  $('kpiExpense').textContent = fmt(mEx);
+  $('kpiReceivable').textContent = fmt(receivable);
+  $('kpiEmiRemaining').textContent = `EMI Remaining: ${fmt(emiLeft)}` + (creditUsed > 0 ? ` • Card Due: ${fmt(creditUsed)}` : '');
+  [['loanCountBadge', activeLoans], ['emiCountBadge', activeEmis]].forEach(([id, a]) => {
+    $(id).textContent = a.length; $(id).classList.toggle('hidden', !a.length);
+  });
+
+  renderChart(cat); renderAlerts(activeLoans, activeEmis, creditUsed);
+  renderTx(monthTx, start); renderBudget(monthTx); renderLoans(); renderEmis();
+  lucide.createIcons();
+}
+
+function renderChart(cat) {
+  const labels = Object.keys(cat);
+  if (chartInstance) chartInstance.destroy();
+  $('emptyChartMsg').classList.toggle('hidden', labels.length > 0);
+  if (!labels.length) return;
+  chartInstance = new Chart($('expenseChart').getContext('2d'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: Object.values(cat), borderWidth: 0,
+      backgroundColor: ['#3b82f6','#f43f5e','#10b981','#f59e0b','#8b5cf6','#06b6d4','#ec4899'] }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '70%',
+      plugins: { legend: { position: 'bottom', labels: { color: '#94a3b8', boxWidth: 10, font: { size: 11 } } } } }
+  });
+}
+
+function renderAlerts(activeLoans, activeEmis, cardDue = 0) {
+  const box = $('alertsContainer');
+  if (!activeLoans.length && !activeEmis.length && !(cardDue > 0)) {
+    box.innerHTML = '<div class="p-4 rounded-xl bg-slate-900/60 text-slate-400 text-sm">All clear! No pending loans or active installments.</div>'; return;
+  }
+  const row = (cls, badge, badgeCls, title, sub, subCls, amt, amtCls) => `
+    <div class="p-3.5 rounded-xl bg-slate-900/80 border ${cls} flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3"><span class="p-2 rounded-lg ${badgeCls} text-xs font-bold">${badge}</span>
+        <div><p class="text-sm font-medium text-white">${title}</p><p class="text-xs ${subCls}">${sub}</p></div></div>
+      <span class="text-sm font-semibold ${amtCls} whitespace-nowrap">${amt}</span></div>`;
+  box.innerHTML = (cardDue > 0 ? row('border-cyan-500/40', 'CARD', 'bg-cyan-500/20 text-cyan-400',
+    'Credit Card Due',
+    creditSetup > 0 ? `Available ${fmt(creditSetup - cardDue)} of ${fmt(creditSetup)}` : 'Pay it with "Credit Card Settlement"',
+    'text-cyan-300', fmt(cardDue), 'text-cyan-400') : '') + activeEmis.map(e => {
+    const d = daysUntil(e.next_due_date), urgent = d <= 5;
+    const when = d < 0 ? `${-d} days overdue!` : d === 0 ? 'Due Today!' : `in ${d} days`;
+    return row(urgent ? 'border-rose-500/40' : 'border-slate-800', 'EMI',
+      urgent ? 'bg-rose-500/20 text-rose-400' : 'bg-purple-500/20 text-purple-400',
+      `${esc(e.item_name)} <span class="text-xs text-slate-400">(${Math.max(0, e.total_installments - e.paid_installments)} installments left)</span>`,
+      `Due: ${esc(e.next_due_date)} (${when})`, urgent ? 'text-rose-400 font-medium' : 'text-slate-400',
+      fmt(emiPay(e)), 'text-white');
+  }).join('') + activeLoans.map(l => {
+    const p = daysSince(l.given_date), old = p >= 30;
+    return row(old ? 'border-amber-500/40' : 'border-slate-800', 'LOAN', 'bg-amber-500/20 text-amber-400',
+      esc(l.borrower_name), `⏳ ${p} days passed since ${esc(l.given_date)}`, old ? 'text-amber-400 font-medium' : 'text-slate-400',
+      fmt(+l.total_amount - +l.repaid_amount), 'text-amber-400');
+  }).join('');
+}
+
+function renderTxOld(list) {
+  $('txTableBody').innerHTML = list.length ? list.map(t => {
+    const inc = t.type === 'income', c = t.categories;
+    return `<tr class="hover:bg-slate-800/40"><td class="py-3.5 px-4 text-slate-400 whitespace-nowrap">${esc(t.transaction_date)}</td>
+      <td class="py-3.5 px-4 font-medium text-white">${c ? esc(`${c.icon || ''} ${c.name}`.trim()) : 'Uncategorized'}</td>
+      <td class="py-3.5 px-4 text-slate-400">${esc(t.note) || '-'}<span class="block text-[11px] text-blue-400">${esc(t.payment_method || 'Cash in Hand')}</span></td>
+      <td class="py-3.5 px-4 text-right font-semibold whitespace-nowrap ${inc ? 'text-emerald-400' : 'text-rose-400'}">${inc ? '+' : '-'} ${fmt(t.amount)}</td>
+      <td class="py-3.5 px-4 text-center"><button data-act="delTx" data-id="${t.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button></td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="py-8 text-center text-slate-500">No transactions in this cycle.</td></tr>';
+}
+
+function renderLoans() {
+  $('loansGrid').innerHTML = loans.length ? loans.map(l => {
+    const p = daysSince(l.given_date), rem = +l.total_amount - +l.repaid_amount;
+    const pct = Math.min(100, Math.round(+l.repaid_amount / +l.total_amount * 100)), done = l.status === 'settled';
+    return `<div class="glass p-5 rounded-2xl border ${done ? 'border-emerald-500/20 opacity-70' : p >= 30 ? 'border-rose-500/40' : 'border-slate-800'} flex flex-col justify-between gap-4">
+      <div><div class="flex justify-between items-start gap-2">
+        <div><h4 class="font-bold text-lg text-white">${esc(l.borrower_name)}</h4>
+          <p class="text-xs text-slate-400">Given on: ${esc(l.given_date)}${l.note ? ' • ' + esc(l.note) : ''}</p></div>
+        ${done ? '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400">✓ Settled</span>'
+          : `<span class="px-3 py-1 rounded-full text-xs font-semibold ${p >= 30 ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/20 text-amber-300'}">⏳ ${p} Days Passed</span>`}</div>
+        <div class="grid grid-cols-3 gap-2 my-4 p-3 rounded-xl bg-slate-900/70 text-center">
+          <div><p class="text-[11px] text-slate-400">Total Given</p><p class="text-sm font-semibold text-white mt-0.5">${fmt(l.total_amount)}</p></div>
+          <div><p class="text-[11px] text-slate-400">Repaid</p><p class="text-sm font-semibold text-emerald-400 mt-0.5">${fmt(l.repaid_amount)}</p></div>
+          <div><p class="text-[11px] text-slate-400">Remaining</p><p class="text-sm font-semibold text-amber-400 mt-0.5">${fmt(rem)}</p></div></div>
+        <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden"><div class="bg-emerald-500 h-full" style="width:${pct}%"></div></div></div>
+      <div class="flex justify-between items-center pt-2 border-t border-slate-800/80">
+        <button data-act="delLoan" data-id="${l.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+        ${done ? '' : `<button data-act="repay" data-id="${l.id}" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">+ Record Repayment</button>`}</div></div>`;
+  }).join('') : '<div class="glass p-6 rounded-2xl md:col-span-2 text-center text-slate-500 text-sm">No loans recorded yet.</div>';
+}
+
+function renderEmis() {
+  $('emiGrid').innerHTML = installments.length ? installments.map(e => {
+    const pay = emiPay(e), paid = emiPaid(e), rem = Math.max(0, +e.total_price - paid);
+    const remM = Math.max(0, e.total_installments - e.paid_installments), next = Math.min(pay, rem);
+    const extra = paid - e.paid_installments * +e.monthly_amount;
+    const pct = Math.min(100, Math.round(paid / +e.total_price * 100));
+    const done = e.status === 'completed' || rem <= 0, due = daysUntil(e.next_due_date);
+    return `<div class="glass p-5 rounded-2xl border ${done ? 'border-emerald-500/20 opacity-75' : due <= 5 ? 'border-purple-500/50' : 'border-slate-800'} flex flex-col justify-between gap-4">
+      <div><div class="flex justify-between items-start gap-2">
+        <div><h4 class="font-bold text-lg text-white">${esc(e.item_name)}</h4>
+          <p class="text-xs text-slate-400 mt-0.5">Actual EMI: <span class="text-slate-300">${fmt(e.monthly_amount)}</span> • Auto-Pay: <span class="text-emerald-400 font-semibold">${fmt(pay)}</span>
+            <button data-act="fixPay" data-id="${e.id}" class="ml-1 text-[11px] text-blue-400 underline">Change</button>
+            ${extra > 0 ? `<span class="block text-emerald-400 font-medium mt-0.5">+${fmt(extra)} Extra Paid So Far</span>` : ''}</p></div>
+        ${done ? '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400">✓ Completed</span>'
+          : `<span class="px-3 py-1 rounded-full text-xs font-semibold ${due <= 3 ? 'bg-rose-500/20 text-rose-400' : 'bg-purple-500/20 text-purple-300'}">Due: ${esc(e.next_due_date)}</span>`}</div>
+        <div class="grid grid-cols-3 gap-2 my-4 p-3 rounded-xl bg-slate-900/70 text-center">
+          <div><p class="text-[11px] text-slate-400">Paid Months</p><p class="text-sm font-semibold text-emerald-400 mt-0.5">${e.paid_installments} / ${e.total_installments}</p></div>
+          <div><p class="text-[11px] text-slate-400">Total Paid</p><p class="text-sm font-semibold text-blue-400 mt-0.5">${fmt(paid)}</p></div>
+          <div><p class="text-[11px] text-slate-400">Balance Left</p><p class="text-sm font-semibold text-white mt-0.5">${fmt(rem)}</p></div></div>
+        <div class="flex justify-between text-xs text-slate-400 mb-1"><span>Progress (${remM} months left)</span><span>${pct}%</span></div>
+        <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden"><div class="bg-purple-500 h-full" style="width:${pct}%"></div></div></div>
+      <div class="flex justify-between items-center pt-2 border-t border-slate-800/80">
+        <button data-act="delEmi" data-id="${e.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+        ${done ? '' : `<button data-act="payEmi" data-id="${e.id}" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold">✓ Pay ${fmt(next)} (#${e.paid_installments + 1})</button>`}</div></div>`;
+  }).join('') : '<div class="glass p-6 rounded-2xl md:col-span-2 text-center text-slate-500 text-sm">No installment plans yet.</div>';
+}
+
+function renderBudgetOld(monthTx) {
+  const spent = {};
+  monthTx.filter(t => t.type === 'expense').forEach(t => { spent[t.category_id] = (spent[t.category_id] || 0) + +t.amount; });
+  const bud = Object.fromEntries(budgets.map(b => [b.category_id, +b.amount]));
+  let tb = 0, ts = 0;
+  $('budgetList').innerHTML = categories.filter(c => c.type === 'expense').map(c => {
+    const b = bud[c.id] || 0, s = spent[c.id] || 0;
+    if (b > 0) { tb += b; ts += s; }
+    const pct = b > 0 ? Math.round(s / b * 100) : 0;
+    const over = b > 0 && s > b, warn = b > 0 && pct >= 80 && !over;
+    const bar = over ? 'bg-rose-500' : warn ? 'bg-amber-500' : 'bg-emerald-500';
+    return `<div class="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+      <div class="md:col-span-3 text-sm font-medium text-white">${esc(`${c.icon || ''} ${c.name}`.trim())}</div>
+      <div class="md:col-span-2"><input type="number" min="0" step="0.01" data-cat="${c.id}" value="${b || ''}" placeholder="Budget" class="in"></div>
+      <div class="md:col-span-2 text-sm text-slate-300">Spent: ${fmt(s)}</div>
+      <div class="md:col-span-5">${b > 0
+        ? `<div class="flex justify-between text-xs mb-1 ${over ? 'text-rose-400 font-medium' : 'text-slate-400'}"><span>${over ? 'Over by ' + fmt(s - b) : fmt(b - s) + ' left'}</span><span>${pct}%</span></div>
+           <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden"><div class="${bar} h-full" style="width:${Math.min(100, pct)}%"></div></div>`
+        : '<span class="text-xs text-slate-500">No budget set</span>'}</div></div>`;
+  }).join('') || '<p class="p-6 text-sm text-slate-500 text-center">No expense categories found.</p>';
+  const left = tb - ts;
+  $('budTotal').textContent = fmt(tb);
+  $('budSpent').textContent = fmt(ts);
+  $('budLeft').textContent = (left < 0 ? '-' : '') + fmt(Math.abs(left));
+  $('budLeft').className = 'text-2xl font-bold mt-2 ' + (left < 0 ? 'text-rose-400' : 'text-emerald-400');
+}
+
+const budMonth = () => $('monthFilter').value;
+
+function renderBudget(monthTx) {
+  const m = budMonth();
+  $('budMonthLabel').textContent = m;
+  const spent = {};
+  monthTx.filter(t => t.type === 'expense').forEach(t => { spent[t.category_id] = (spent[t.category_id] || 0) + +t.amount; });
+  const cats = Object.fromEntries(categories.map(c => [c.id, c]));
+  const sel = $('budCat'), prev = sel.value;
+  sel.innerHTML = categories.filter(c => c.type === 'expense')
+    .map(c => `<option value="${c.id}">${esc(`${c.icon || ''} ${c.name}`.trim())}</option>`).join('');
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+
+  const rows = budgets.filter(b => b.month === m);
+  let tb = 0, ts = 0;
+  $('budgetList').innerHTML = rows.length ? rows.map(b => {
+    const c = cats[b.category_id], s = spent[b.category_id] || 0, a = +b.amount;
+    tb += a; ts += s;
+    const pct = Math.round(s / a * 100), over = s > a, warn = pct >= 80 && !over;
+    const bar = over ? 'bg-rose-500' : warn ? 'bg-amber-500' : 'bg-emerald-500';
+    return `<div class="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+      <div class="md:col-span-3 text-sm font-medium text-white">${c ? esc(`${c.icon || ''} ${c.name}`.trim()) : 'Unknown'}</div>
+      <div class="md:col-span-2 text-sm text-slate-300">Budget: ${fmt(a)}<br><span class="text-xs text-slate-400">Spent: ${fmt(s)}</span></div>
+      <div class="md:col-span-5">
+        <div class="flex justify-between text-xs mb-1 ${over ? 'text-rose-400 font-medium' : 'text-slate-400'}"><span>${over ? 'Over by ' + fmt(s - a) : fmt(a - s) + ' left'}</span><span>${pct}%</span></div>
+        <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden"><div class="${bar} h-full" style="width:${Math.min(100, pct)}%"></div></div></div>
+      <div class="md:col-span-2 flex justify-end gap-3">
+        <button data-act="editBud" data-id="${b.id}" class="text-xs text-blue-400 hover:text-blue-300">Edit</button>
+        <button data-act="delBud" data-id="${b.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button></div></div>`;
+  }).join('') : '<p class="p-6 text-sm text-slate-500 text-center">No budgets for this cycle yet. Add one above, or copy from last month.</p>';
+
+  const left = tb - ts;
+  $('budTotal').textContent = fmt(tb);
+  $('budSpent').textContent = fmt(ts);
+  $('budLeft').textContent = (left < 0 ? '-' : '') + fmt(Math.abs(left));
+  $('budLeft').className = 'text-2xl font-bold mt-2 ' + (left < 0 ? 'text-rose-400' : 'text-emerald-400');
+}
+
+function renderTxLedger(list, start) {
+  const opening = transactions.filter(t => t.transaction_date < start)
+    .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
+  const rows = [...list].sort((a, b) => a.transaction_date.localeCompare(b.transaction_date) || a.id - b.id);
+  const num = 'py-3 px-4 text-right whitespace-nowrap';
+  let bal = opening, ti = 0, te = 0;
+  const body = rows.map(t => {
+    const inc = t.type === 'income', a = +t.amount, c = t.categories;
+    bal += inc ? a : -a; inc ? ti += a : te += a;
+    return `<tr class="hover:bg-slate-800/40">
+      <td class="py-3 px-4 text-slate-400 whitespace-nowrap">${esc(t.transaction_date)}</td>
+      <td class="py-3 px-4"><span class="font-medium text-white">${c ? esc(`${c.icon || ''} ${c.name}`.trim()) : 'Uncategorized'}</span>${t.note ? `<span class="block text-xs text-slate-400">${esc(t.note)}</span>` : ''}</td>
+      <td class="${num} text-emerald-400">${inc ? fmt(a) : ''}</td>
+      <td class="${num} text-rose-400">${inc ? '' : fmt(a)}</td>
+      <td class="${num} font-semibold ${bal < 0 ? 'text-rose-400' : 'text-white'}">${fmt(bal)}</td>
+      <td class="py-3 px-4 text-center"><button data-act="delTx" data-id="${t.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button></td></tr>`;
+  }).join('');
+  $('txTableBody').innerHTML =
+    `<tr class="bg-slate-900/60 text-slate-300"><td colspan="4" class="py-3 px-4 font-medium">Opening Balance (b/f)</td><td class="${num} font-semibold">${fmt(opening)}</td><td></td></tr>`
+    + (body || '<tr><td colspan="6" class="py-6 text-center text-slate-500">No transactions in this cycle.</td></tr>')
+    + `<tr class="bg-slate-900/80 font-semibold border-t-2 border-slate-600"><td colspan="2" class="py-3 px-4 text-white">Total / Closing Balance</td>
+       <td class="${num} text-emerald-400">${fmt(ti)}</td><td class="${num} text-rose-400">${fmt(te)}</td>
+       <td class="${num} ${bal < 0 ? 'text-rose-400' : 'text-white'}">${fmt(bal)}</td><td></td></tr>`;
+}
+
+function renderStatement(list, start) {
+  const opening = transactions.filter(t => t.transaction_date < start)
+    .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
+  const group = type => {
+    const m = {};
+    list.filter(t => t.type === type).forEach(t => {
+      const n = t.categories ? `${t.categories.icon || ''} ${t.categories.name}`.trim() : 'Other';
+      m[n] = (m[n] || 0) + +t.amount;
+    });
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  };
+  const inc = group('income'), exp = group('expense');
+  const ti = inc.reduce((s, [, v]) => s + v, 0), te = exp.reduce((s, [, v]) => s + v, 0);
+  const net = ti - te, closing = opening + net;
+  const row = (label, val, cls = 'text-slate-300') =>
+    `<div class="flex justify-between gap-4 px-5 py-2.5 text-sm ${cls}"><span>${esc(label)}</span><span class="whitespace-nowrap">${val}</span></div>`;
+  const head = (t, c) => `<div class="px-5 py-2 text-xs uppercase tracking-wider font-semibold bg-slate-900/60 ${c}">${t}</div>`;
+  const total = (label, val, cls) =>
+    `<div class="flex justify-between gap-4 px-5 py-3 text-sm font-semibold border-t border-slate-700 ${cls}"><span>${label}</span><span class="whitespace-nowrap">${val}</span></div>`;
+  $('statementBox').innerHTML = `
+    <div class="p-5 border-b border-slate-800"><h3 class="font-semibold text-white">Cashflow Statement</h3>
+      <p class="text-xs text-slate-400 mt-1">${esc(start)} to cycle end</p></div>
+    ${row('Opening Balance (b/f)', fmt(opening), 'text-white font-medium')}
+    ${head('Income', 'text-emerald-400')}
+    ${inc.map(([n, v]) => row(n, fmt(v))).join('') || row('No income yet', '', 'text-slate-500')}
+    ${total('Total Income', fmt(ti), 'text-emerald-400')}
+    ${head('Less: Expenses', 'text-rose-400')}
+    ${exp.map(([n, v]) => row(n, '- ' + fmt(v))).join('') || row('No expenses yet', '', 'text-slate-500')}
+    ${total('Total Expenses', '- ' + fmt(te), 'text-rose-400')}
+    ${total('Net for this cycle (Income - Expenses)', (net < 0 ? '- ' : '') + fmt(Math.abs(net)), net < 0 ? 'text-rose-400' : 'text-white')}
+    <div class="flex justify-between gap-4 px-5 py-4 text-base font-bold bg-slate-900/80 border-t-2 border-slate-600 ${closing < 0 ? 'text-rose-400' : 'text-emerald-400'}">
+      <span>Final Balance (Opening + Net)</span><span class="whitespace-nowrap">${(closing < 0 ? '- ' : '') + fmt(Math.abs(closing))}</span></div>`;
+}
+
+function renderTx(list, start) {
+  renderStatement(list, start);
+  renderTxOld(list);
+}
+
+// ===== ACTIONS (ids only; data looked up from state) =====
+const ACTIONS = {
+  delTx: id => run(async () => {
+    if (!await dialog('Delete this transaction?', { confirmText: 'Delete' })) return;
+    must(await db.from('transactions').delete().eq('id', id)); await refreshAll();
+  }),
+  delLoan: id => run(async () => {
+    if (!await dialog('Delete this loan AND its linked transactions?', { confirmText: 'Delete' })) return;
+    must(await db.from('loans_given').delete().eq('id', id)); await refreshAll();
+  }),
+  delEmi: id => run(async () => {
+    if (!await dialog('Delete this plan AND its linked payments?', { confirmText: 'Delete' })) return;
+    must(await db.from('installments').delete().eq('id', id)); await refreshAll();
+  }),
+  repay: id => run(async () => {
+    const l = loans.find(x => x.id === id); if (!l) return;
+    const rem = +l.total_amount - +l.repaid_amount;
+    const v = await dialog(`Amount received from ${l.borrower_name} (remaining ${fmt(rem)})`, { input: rem });
+    if (v === null) return;
+    const n = parseFloat(v);
+    if (!(n > 0) || n > rem) throw new Error('Enter a valid amount up to ' + fmt(rem));
+    must(await db.rpc('repay_loan', { p_id: id, p_amount: n, p_date: localDate() })); await refreshAll();
+  }),
+  fixPay: id => run(async () => {
+    const e = installments.find(x => x.id === id); if (!e) return;
+    const v = await dialog('Fixed monthly auto-pay amount', { input: emiPay(e) });
+    if (v === null) return;
+    const n = parseFloat(v); if (!(n > 0)) throw new Error('Invalid amount');
+    must(await db.from('installments').update({ custom_payment: n }).eq('id', id));
+    setDefaultPay(String(n)); await refreshAll();
+  }),
+  payEmi: id => run(async () => {
+    const e = installments.find(x => x.id === id); if (!e) return;
+    const amt = Math.min(emiPay(e), Math.max(0, +e.total_price - emiPaid(e)));
+    if (!await dialog(`Pay ${fmt(amt)} for ${e.item_name} (#${e.paid_installments + 1})?`, { confirmText: 'Pay' })) return;
+    must(await db.rpc('pay_installment', { p_id: id, p_date: localDate() })); await refreshAll();
+  })
+};
+document.body.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (b) ACTIONS[b.dataset.act](Number(b.dataset.id));
+});
+
+$('budgetList').addEventListener('change', e => {
+  const i = e.target.closest('[data-cat]'); if (!i) return;
+  run(async () => {
+    const cid = Number(i.dataset.cat), v = parseFloat(i.value);
+    if (!(v > 0)) must(await db.from('budgets').delete().eq('category_id', cid));
+    else must(await db.from('budgets').upsert({ category_id: cid, amount: v }, { onConflict: 'category_id' }));
+    await refreshAll();
+  });
+});
+
+Object.assign(ACTIONS, {
+  setCredit: () => run(async () => {
+    const v = await dialog('Credit card setup balance (limit)', { input: creditSetup });
+    if (v === null) return;
+    const n = parseFloat(v);
+    if (!(n >= 0)) throw new Error('Invalid amount');
+    must(await db.from('app_settings').upsert({ key: 'credit_setup', value: String(n) }, { onConflict: 'key' }));
+    await refreshAll();
+  }),
+  editBud: id => run(async () => {
+    const b = budgets.find(x => x.id === id); if (!b) return;
+    const v = await dialog('New budget amount', { input: b.amount });
+    if (v === null) return;
+    const n = parseFloat(v); if (!(n > 0)) throw new Error('Invalid amount');
+    must(await db.from('budgets').update({ amount: n }).eq('id', id)); await refreshAll();
+  }),
+  delBud: id => run(async () => {
+    if (!await dialog('Delete this budget?', { confirmText: 'Delete' })) return;
+    must(await db.from('budgets').delete().eq('id', id)); await refreshAll();
+  }),
+  copyBud: () => run(async () => {
+    const m = budMonth(), [y, mo] = m.split('-').map(Number);
+    const pm = mo === 1 ? `${y - 1}-12` : `${y}-${pad(mo - 1)}`;
+    const have = new Set(budgets.filter(b => b.month === m).map(b => b.category_id));
+    const rows = budgets.filter(b => b.month === pm && !have.has(b.category_id))
+      .map(b => ({ category_id: b.category_id, month: m, amount: b.amount }));
+    if (!rows.length) throw new Error('Nothing to copy from ' + pm);
+    must(await db.from('budgets').insert(rows)); await refreshAll();
+  })
+});
+
+$('budForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  must(await db.from('budgets').upsert(
+    { category_id: parseInt($('budCat').value), month: budMonth(), amount: parseFloat($('budAmount').value) },
+    { onConflict: 'category_id,month' }));
+  $('budAmount').value = ''; await refreshAll();
+}); });
+
+// ===== FORMS =====
+$('txForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  const sc = categories.find(c => c.id === parseInt($('txCategory').value));
+  if (sc && sc.name.toLowerCase() === 'credit card settlement' && $('txMethod').value === 'Credit Card')
+    throw new Error('Pay the card bill from Cash in Hand or Debit Card');
+  must(await db.from('transactions').insert([{
+    type: $('txType').value, category_id: parseInt($('txCategory').value), payment_method: $('txMethod').value,
+    amount: parseFloat($('txAmount').value), transaction_date: $('txDate').value, note: $('txNote').value.trim()
+  }]));
+  $('txAmount').value = ''; $('txNote').value = ''; await refreshAll();
+}); });
+
+$('loanForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  must(await db.rpc('give_loan', {
+    p_name: $('loanName').value.trim(), p_amount: parseFloat($('loanAmount').value),
+    p_date: $('loanDate').value, p_note: $('loanNote').value.trim()
+  }));
+  e.target.reset(); $('loanDate').value = localDate(); await refreshAll();
+}); });
+
+$('emiForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  const monthly = parseFloat($('emiMonthly').value), pay = parseFloat($('emiCustomPay').value);
+  const totalM = parseInt($('emiTotalMonths').value), paidM = parseInt($('emiPaidMonths').value);
+  const next = $('emiNextDue').value;
+  if (paidM > totalM) throw new Error('Paid months cannot exceed total months');
+  must(await db.from('installments').insert([{
+    item_name: $('emiName').value.trim(), total_price: monthly * totalM, monthly_amount: monthly,
+    custom_payment: pay, total_installments: totalM, paid_installments: paidM, paid_amount: paidM * pay,
+    due_day: parseInt(next.split('-')[2]), next_due_date: next, status: paidM >= totalM ? 'completed' : 'active'
+  }]));
+  setDefaultPay(String(pay));
+  e.target.reset(); $('emiCustomPay').value = getDefaultPay(); $('emiPaidMonths').value = 0; $('emiNextDue').value = localDate();
+  await refreshAll();
+}); });
+
+$('catForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  const name = $('catName').value.trim(), type = $('catType').value;
+  if (!name) throw new Error('Category name required');
+  if (categories.some(c => c.type === type && c.name.toLowerCase() === name.toLowerCase()))
+    throw new Error('This category already exists');
+  must(await db.from('categories').insert([{ name, type, icon: $('catIcon').value.trim() }]));
+  $('catName').value = ''; $('catIcon').value = '';
+  await refreshAll();
+  renderCatList();
+}); });
+
+function renderCatList() {
+  $('catList').innerHTML = categories.length ? categories.map(c =>
+    `<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/60 text-sm">
+      <span class="text-white flex-1">${esc(`${c.icon || ''} ${c.name}`.trim())}</span>
+      <span class="text-xs ${c.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}">${c.type === 'income' ? 'Income' : 'Expense'}</span>
+      <button data-catedit="${c.id}" class="text-xs text-blue-400 hover:text-blue-300">Edit</button></div>`
+  ).join('') : '<p class="text-xs text-slate-500">No categories yet.</p>';
+}
+function resetCatForm() {
+  $('catEditId').value = ''; $('catName').value = ''; $('catIcon').value = '';
+  $('catSubmitBtn').textContent = '+ Add Category';
+  $('catCancelBtn').classList.add('hidden');
+}
+$('catList').addEventListener('click', e => {
+  const b = e.target.closest('[data-catedit]'); if (!b) return;
+  const c = categories.find(x => x.id === Number(b.dataset.catedit)); if (!c) return;
+  $('catEditId').value = c.id; $('catType').value = c.type;
+  $('catName').value = c.name; $('catIcon').value = c.icon || '';
+  $('catSubmitBtn').textContent = 'Save Changes';
+  $('catCancelBtn').classList.remove('hidden');
+  $('catName').focus();
+});
+$('catCancelBtn').onclick = resetCatForm;
+const openSettings = () => { renderCatList(); $('settingsModal').classList.remove('hidden'); $('settingsModal').classList.add('flex'); };
+const closeSettings = () => { resetCatForm(); $('settingsModal').classList.add('hidden'); $('settingsModal').classList.remove('flex'); };
+$('btnSettings').onclick = openSettings;
+$('btnSettingsClose').onclick = closeSettings;
+$('settingsModal').addEventListener('click', e => { if (e.target === $('settingsModal')) closeSettings(); });
+
+$('catForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  const name = $('catName').value.trim(), type = $('catType').value, icon = $('catIcon').value.trim();
+  const editId = Number($('catEditId').value) || null;
+  if (!name) throw new Error('Category name required');
+  if (categories.some(c => c.id !== editId && c.type === type && c.name.toLowerCase() === name.toLowerCase()))
+    throw new Error('This category already exists');
+  if (editId) must(await db.from('categories').update({ name, type, icon }).eq('id', editId));
+  else must(await db.from('categories').insert([{ name, type, icon }]));
+  resetCatForm();
+  await refreshAll();
+  renderCatList();
+}); });
+
+lucide.createIcons();
+
+</script>
+</body>
+</html>
