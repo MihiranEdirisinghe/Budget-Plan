@@ -18,8 +18,18 @@ body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
 .in:focus{outline:none;border-color:#3b82f6}
 .lbl{display:block;font-size:.75rem;color:#94a3b8;margin-bottom:.25rem}
 .profile-card{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.03));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 24px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12)}
-.fcard{background:linear-gradient(145deg,#222224,#0c0c0e);border:1px solid rgba(255,255,255,.08);border-radius:1rem;padding:1.25rem;min-height:14rem;box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;justify-content:space-between}
+.fcard{background:linear-gradient(145deg,#222224,#0c0c0e);border:1px solid rgba(255,255,255,.08);border-radius:1rem;padding:.85rem;min-height:11rem;min-width:16rem;flex:0 0 auto;position:relative;box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;justify-content:space-between}
 .fcard.alt{background:linear-gradient(145deg,#2b1c40,#0c0c0e)}
+.fcard.cash{background:linear-gradient(145deg,#10283f,#0c0c0e)}
+.fcard:has(#kpiDebit) .mc{display:none}
+.fcard h3{font-size:1.2rem}
+.fcard .text-base{font-size:.8rem}
+.fcard .text-xs{font-size:.65rem}
+.fcard svg{width:1.3rem;height:1.3rem}
+.fcard .chip{width:2rem;height:1.5rem}
+.fcard .mc span{width:1.4rem;height:1.4rem}
+.fcard .mc span:last-child{margin-left:-.55rem}
+@media(min-width:768px){.fcard{min-width:0;flex:1 1 0}}
 .chip{width:2.6rem;height:2rem;border-radius:.4rem;background:linear-gradient(135deg,#f5d98a,#c9a24a);position:relative}
 .chip::after{content:'';position:absolute;inset:.35rem .5rem;border:1px solid rgba(0,0,0,.35);border-radius:.25rem}
 .mc{display:flex;align-items:center}
@@ -116,13 +126,30 @@ body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
       <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-rose-400 font-medium">Cycle Expenses</p><h3 id="kpiExpense" class="text-2xl font-bold text-rose-400 mt-2"></h3><p class="text-xs text-slate-500 mt-3">10th to 09th</p></div>
       <div class="glass p-5 rounded-2xl"><p class="text-xs uppercase text-amber-400 font-medium">To Receive (Loans)</p><h3 id="kpiReceivable" class="text-2xl font-bold text-amber-400 mt-2"></h3><p id="kpiEmiRemaining" class="text-xs text-purple-400 mt-3"></p></div>
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div class="fcard">
+    <div class="flex md:grid md:grid-cols-3 gap-3 overflow-x-auto pb-1">
+      <div class="fcard cash">
         <div class="flex justify-between items-start">
-          <div><p class="text-[10px] uppercase tracking-widest text-slate-400">Debit Card</p>
-            <h3 id="kpiDebit" class="text-2xl font-bold text-white mt-1"></h3>
+          <div><p class="text-[10px] uppercase tracking-widest text-slate-400">Commercial Bank</p>
+            <h3 id="kpiCommercial" class="text-2xl font-bold text-white mt-1"></h3>
             <p class="text-[10px] text-slate-500 mt-0.5">Available balance</p></div>
           <p class="text-[11px] font-semibold tracking-[.2em] text-slate-200">MASTERCARD</p>
+          <div class="mc absolute right-[.85rem] bottom-[.85rem]"><span></span><span></span></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <div class="chip"></div>
+          <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 7c2 3 2 7 0 10"/><path d="M12 5c3 4.5 3 9.5 0 14"/><path d="M16 3c4 6 4 12 0 18"/></svg>
+        </div>
+        <div>
+          <p class="text-base font-semibold tracking-wider text-white">•••• •••• •••• 0000</p>
+          <p class="text-xs font-bold text-white mt-1.5 uppercase">YOUR NAME</p>
+        </div>
+      </div>
+      <div class="fcard">
+        <div class="flex justify-between items-start">
+          <div><p class="text-[10px] uppercase tracking-widest text-slate-400">Peoples Bank</p>
+            <h3 id="kpiDebit" class="text-2xl font-bold text-white mt-1"></h3>
+            <p class="text-[10px] text-slate-500 mt-0.5">Available balance</p></div>
+          <p class="text-[15px] font-extrabold italic tracking-tight text-white">VISA</p>
         </div>
         <div class="flex items-center justify-between">
           <div class="chip"></div>
@@ -180,7 +207,7 @@ body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
       <form id="txForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
         <div><label class="lbl">Type</label><select id="txType" class="in"><option value="expense">Expense (-)</option><option value="income">Income (+)</option></select></div>
         <div><label class="lbl">Category</label><select id="txCategory" class="in" required></select></div>
-        <div><label class="lbl">Payment Method</label><select id="txMethod" class="in"><option value="Cash in Hand">💵 Cash in Hand</option><option value="Debit Card">💳 Debit Card</option><option value="Credit Card">💳 Credit Card</option></select></div>
+        <div><label class="lbl">Payment Method</label><select id="txMethod" class="in"><option value="Cash in Hand">💵 Cash in Hand</option><option value="Peoples Bank">🏦 Peoples Bank</option><option value="Commercial Bank">🏦 Commercial Bank</option><option value="Credit Card">💳 Credit Card</option></select></div>
         <div><label class="lbl">Amount (Rs.)</label><input type="number" id="txAmount" step="0.01" min="0.01" class="in" required></div>
         <div><label class="lbl">Date</label><input type="date" id="txDate" class="in" required></div>
         <div><label class="lbl">Note</label><input type="text" id="txNote" placeholder="e.g. Fuel" class="in"></div>
@@ -418,7 +445,9 @@ function renderAll() {
   $('kpiBalance').textContent = fmt(allIn - allEx);
   const methodBal = m => transactions.filter(t => (t.payment_method || 'Cash in Hand') === m)
     .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
-  const deb = methodBal('Debit Card');
+  const deb = methodBal('Peoples Bank'), com = methodBal('Commercial Bank');
+  $('kpiCommercial').textContent = (com < 0 ? '- ' : '') + fmt(Math.abs(com));
+  $('kpiCommercial').className = 'text-2xl font-bold mt-1 ' + (com < 0 ? 'text-rose-400' : 'text-white');
   const creditUsed = transactions.reduce((s, t) => {
     const a = +t.amount;
     if (isSettle(t)) return s - a;                      // bill payment reduces the due
@@ -771,7 +800,7 @@ $('budForm').addEventListener('submit', e => { e.preventDefault(); run(async () 
 $('txForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
   const sc = categories.find(c => c.id === parseInt($('txCategory').value));
   if (sc && sc.name.toLowerCase() === 'credit card settlement' && $('txMethod').value === 'Credit Card')
-    throw new Error('Pay the card bill from Cash in Hand or Debit Card');
+    throw new Error('Pay the card bill from Cash in Hand or a bank account');
   must(await db.from('transactions').insert([{
     type: $('txType').value, category_id: parseInt($('txCategory').value), payment_method: $('txMethod').value,
     amount: parseFloat($('txAmount').value), transaction_date: $('txDate').value, note: $('txNote').value.trim()
