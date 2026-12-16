@@ -205,9 +205,11 @@ body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
     <div class="glass p-6 rounded-2xl">
       <h3 class="font-semibold text-white mb-4">Record Income / Expense</h3>
       <form id="txForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
-        <div><label class="lbl">Type</label><select id="txType" class="in"><option value="expense">Expense (-)</option><option value="income">Income (+)</option></select></div>
-        <div><label class="lbl">Category</label><select id="txCategory" class="in" required></select></div>
-        <div><label class="lbl">Payment Method</label><select id="txMethod" class="in"><option value="Cash in Hand">💵 Cash in Hand</option><option value="Peoples Bank">🏦 Peoples Bank</option><option value="Commercial Bank">🏦 Commercial Bank</option><option value="Credit Card">💳 Credit Card</option></select></div>
+        <div><label class="lbl">Type</label><select id="txType" class="in"><option value="expense">Expense (-)</option><option value="income">Income (+)</option><option value="transfer">Transfer (⇄)</option></select></div>
+        <div id="wrapCat"><label class="lbl">Category</label><select id="txCategory" class="in" required></select></div>
+        <div id="wrapFrom" class="hidden"><label class="lbl">From</label><select id="txFrom" class="in"></select></div>
+        <div id="wrapTo" class="hidden"><label class="lbl">To</label><select id="txTo" class="in"></select></div>
+        <div id="wrapMethod"><label class="lbl">Payment Method</label><select id="txMethod" class="in"><option value="Cash in Hand">💵 Cash in Hand</option><option value="Peoples Bank">🏦 Peoples Bank</option><option value="Commercial Bank">🏦 Commercial Bank</option><option value="Credit Card">💳 Credit Card</option></select></div>
         <div><label class="lbl">Amount (Rs.)</label><input type="number" id="txAmount" step="0.01" min="0.01" class="in" required></div>
         <div><label class="lbl">Date</label><input type="date" id="txDate" class="in" required></div>
         <div><label class="lbl">Note</label><input type="text" id="txNote" placeholder="e.g. Fuel" class="in"></div>
@@ -292,6 +294,8 @@ body{font-family:'Inter',sans-serif;background:#090d16;color:#e2e8f0}
 const SUPABASE_URL = 'https://mvrldlctwcodemrqhhgy.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AlI2S0kN_x7KCUxkM8sPCQ_iW1LRiv2';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Opening balance for the Peoples Bank debit card. This affects only that card.
+const PEOPLES_OPENING_BALANCE = 1000;
 
 // ===== HELPERS =====
 const $ = id => document.getElementById(id);
@@ -308,7 +312,7 @@ const emiPaid = e => Number(e.paid_amount) > 0 ? Number(e.paid_amount) : e.paid_
 const getDefaultPay = () => { try { return localStorage.getItem('defaultPay') || '25000'; } catch { return '25000'; } };
 const setDefaultPay = v => { try { localStorage.setItem('defaultPay', v); } catch {} };
 
-let categories = [], transactions = [], loans = [], installments = [], budgets = [], creditSetup = 0, chartInstance = null, busy = false;
+let categories = [], transactions = [], loans = [], installments = [], budgets = [], creditSetup = 0, transfers = [], chartInstance = null, busy = false;
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
@@ -394,7 +398,8 @@ async function refreshAll() {
     db.from('loans_given').select('*').order('status').order('given_date'),
     db.from('installments').select('*').order('status').order('next_due_date'),
     db.from('budgets').select('*'),
-    db.from('app_settings').select('*')
+    db.from('app_settings').select('*'),
+    db.from('transfers').select('*').order('transfer_date', { ascending: false }).order('id', { ascending: false })
   ]);
   const err = res.find(r => r.error);
   if (err) {
@@ -405,7 +410,7 @@ async function refreshAll() {
   badge.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
   st.textContent = 'Connected & Live'; st.className = 'text-xs font-semibold text-emerald-400 mt-1';
   let settings;
-  [categories, transactions, loans, installments, budgets, settings] = res.map(r => r.data || []);
+  [categories, transactions, loans, installments, budgets, settings, transfers] = res.map(r => r.data || []);
   creditSetup = +((settings.find(s => s.key === 'credit_setup') || {}).value) || 0;
   populateCategoryDropdown();
   renderAll();
@@ -418,6 +423,17 @@ function populateCategoryDropdown() {
   if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 $('txType').addEventListener('change', populateCategoryDropdown);
+const ACCOUNTS = ['Cash in Hand', 'Peoples Bank', 'Commercial Bank', 'Credit Card'];
+['txFrom', 'txTo'].forEach(id => { $(id).innerHTML = ACCOUNTS.map(a => `<option value="${a}">${a}</option>`).join(''); });
+$('txTo').selectedIndex = 1;
+function syncTxMode() {
+  const tr = $('txType').value === 'transfer';
+  ['wrapCat', 'wrapMethod'].forEach(id => $(id).classList.toggle('hidden', tr));
+  ['wrapFrom', 'wrapTo'].forEach(id => $(id).classList.toggle('hidden', !tr));
+  $('txCategory').required = !tr;
+  $('txNote').placeholder = tr ? 'Remark' : 'e.g. Fuel';
+}
+$('txType').addEventListener('change', syncTxMode);
 $('monthFilter').addEventListener('change', renderAll);
 $('btnRefresh').onclick = refreshAll;
 
@@ -442,18 +458,21 @@ function renderAll() {
   const receivable = activeLoans.reduce((s, l) => s + (+l.total_amount - +l.repaid_amount), 0);
   const emiLeft = activeEmis.reduce((s, e) => s + Math.max(0, +e.total_price - emiPaid(e)), 0);
 
-  $('kpiBalance').textContent = fmt(allIn - allEx);
-  const methodBal = m => transactions.filter(t => (t.payment_method || 'Cash in Hand') === m)
+  const trNet = transfers.reduce((s, x) => s + (x.from_account === 'Credit Card' ? +x.amount : 0) - (x.to_account === 'Credit Card' ? +x.amount : 0), 0);
+  $('kpiBalance').textContent = fmt(allIn - allEx + trNet);
+  const trBal = m => transfers.reduce((s, x) => s + (x.to_account === m ? +x.amount : 0) - (x.from_account === m ? +x.amount : 0), 0);
+  const methodBal = m => trBal(m) + transactions.filter(t => (t.payment_method || 'Cash in Hand') === m)
     .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
-  const deb = methodBal('Peoples Bank'), com = methodBal('Commercial Bank');
+  const deb = PEOPLES_OPENING_BALANCE + methodBal('Peoples Bank'), com = methodBal('Commercial Bank');
   $('kpiCommercial').textContent = (com < 0 ? '- ' : '') + fmt(Math.abs(com));
   $('kpiCommercial').className = 'text-2xl font-bold mt-1 ' + (com < 0 ? 'text-rose-400' : 'text-white');
-  const creditUsed = transactions.reduce((s, t) => {
+  let creditUsed = transactions.reduce((s, t) => {
     const a = +t.amount;
     if (isSettle(t)) return s - a;                      // bill payment reduces the due
     if (!isCredit(t)) return s;
     return s + (t.type === 'income' ? -a : a);          // card spending adds, refunds reduce
   }, 0);
+  creditUsed += trNet;
   const crd = creditSetup - creditUsed;
   $('kpiDebit').textContent = (deb < 0 ? '- ' : '') + fmt(Math.abs(deb));
   $('kpiDebit').className = 'text-2xl font-bold mt-1 ' + (deb < 0 ? 'text-rose-400' : 'text-white');
@@ -520,6 +539,11 @@ function renderAlerts(activeLoans, activeEmis, cardDue = 0) {
 
 function renderTxOld(list) {
   $('txTableBody').innerHTML = list.length ? list.map(t => {
+    if (t.type === 'transfer') return `<tr class="hover:bg-slate-800/40"><td class="py-3.5 px-4 text-slate-400 whitespace-nowrap">${esc(t.transaction_date)}</td>
+      <td class="py-3.5 px-4 font-medium text-sky-400">⇄ ${esc(t.from_account)} → ${esc(t.to_account)}</td>
+      <td class="py-3.5 px-4 text-slate-400">${esc(t.note) || 'Transfer'}</td>
+      <td class="py-3.5 px-4 text-right font-semibold whitespace-nowrap text-sky-400">${fmt(t.amount)}</td>
+      <td class="py-3.5 px-4 text-center"><button data-act="delTransfer" data-id="${t.id}" class="text-xs text-slate-500 hover:text-rose-400">Delete</button></td></tr>`;
     const inc = t.type === 'income', c = t.categories;
     return `<tr class="hover:bg-slate-800/40"><td class="py-3.5 px-4 text-slate-400 whitespace-nowrap">${esc(t.transaction_date)}</td>
       <td class="py-3.5 px-4 font-medium text-white">${c ? esc(`${c.icon || ''} ${c.name}`.trim()) : 'Uncategorized'}</td>
@@ -703,7 +727,11 @@ function renderStatement(list, start) {
 
 function renderTx(list, start) {
   renderStatement(list, start);
-  renderTxOld(list);
+  const [y, m] = $('monthFilter').value.split('-').map(Number);
+  const end = `${m === 12 ? y + 1 : y}-${pad(m === 12 ? 1 : m + 1)}-09`;
+  const tr = transfers.filter(x => x.transfer_date >= start && x.transfer_date <= end)
+    .map(x => ({ ...x, type: 'transfer', transaction_date: x.transfer_date }));
+  renderTxOld([...list, ...tr].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)));
 }
 
 // ===== ACTIONS (ids only; data looked up from state) =====
@@ -759,6 +787,10 @@ $('budgetList').addEventListener('change', e => {
 });
 
 Object.assign(ACTIONS, {
+  delTransfer: id => run(async () => {
+    if (!await dialog('Delete this transfer?', { confirmText: 'Delete' })) return;
+    must(await db.from('transfers').delete().eq('id', id)); await refreshAll();
+  }),
   setCredit: () => run(async () => {
     const v = await dialog('Credit card setup balance (limit)', { input: creditSetup });
     if (v === null) return;
@@ -798,6 +830,14 @@ $('budForm').addEventListener('submit', e => { e.preventDefault(); run(async () 
 
 // ===== FORMS =====
 $('txForm').addEventListener('submit', e => { e.preventDefault(); run(async () => {
+  if ($('txType').value === 'transfer') {
+    const from = $('txFrom').value, to = $('txTo').value, amt = parseFloat($('txAmount').value);
+    if (from === to) throw new Error('From and To must be different');
+    if (!(amt > 0)) throw new Error('Enter a valid amount');
+    must(await db.from('transfers').insert([{ from_account: from, to_account: to, amount: amt,
+      transfer_date: $('txDate').value, note: $('txNote').value.trim() }]));
+    $('txAmount').value = ''; $('txNote').value = ''; await refreshAll(); return;
+  }
   const sc = categories.find(c => c.id === parseInt($('txCategory').value));
   if (sc && sc.name.toLowerCase() === 'credit card settlement' && $('txMethod').value === 'Credit Card')
     throw new Error('Pay the card bill from Cash in Hand or a bank account');
