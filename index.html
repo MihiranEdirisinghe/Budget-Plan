@@ -296,6 +296,8 @@ const SUPABASE_ANON_KEY = 'sb_publishable_AlI2S0kN_x7KCUxkM8sPCQ_iW1LRiv2';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // Opening balance for the Peoples Bank debit card. This affects only that card.
 const PEOPLES_OPENING_BALANCE = 1000;
+// Commercial Bank already holds 1000 that can't be spent: shown on the card, deducted from Net Balance.
+const COMMERCIAL_MIN_BALANCE = 1000;
 
 // ===== HELPERS =====
 const $ = id => document.getElementById(id);
@@ -459,7 +461,7 @@ function renderAll() {
   const emiLeft = activeEmis.reduce((s, e) => s + Math.max(0, +e.total_price - emiPaid(e)), 0);
 
   const trNet = transfers.reduce((s, x) => s + (x.from_account === 'Credit Card' ? +x.amount : 0) - (x.to_account === 'Credit Card' ? +x.amount : 0), 0);
-  $('kpiBalance').textContent = fmt(allIn - allEx + trNet);
+  $('kpiBalance').textContent = fmt(allIn - allEx + trNet - COMMERCIAL_MIN_BALANCE);
   const trBal = m => transfers.reduce((s, x) => s + (x.to_account === m ? +x.amount : 0) - (x.from_account === m ? +x.amount : 0), 0);
   const methodBal = m => trBal(m) + transactions.filter(t => (t.payment_method || 'Cash in Hand') === m)
     .reduce((s, t) => s + (t.type === 'income' ? +t.amount : -t.amount), 0);
